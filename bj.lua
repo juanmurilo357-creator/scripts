@@ -33,6 +33,11 @@ local defaultCfg = {
     panelPY         = -1,
     panelOpen       = true,
     panelMin        = false,
+    panelScale      = 1,
+    keyBJ           = 98,
+    keyGJ           = 103,
+    keyBJOn         = false,
+    keyGJOn         = false,
     activeTab       = "Bomb Jump",
     transparency    = 0.04,
     launchPower     = 34,
@@ -1254,6 +1259,7 @@ local function createSwitchRow(parent, label, key, callback, order)
     end)
 
     State.UICallbacks[key] = function() apply(cfg[key] == true) end
+    return row
 end
 
 local function createEditableSliderRow(parent, label, min, max, initial, key, suffix, callback, order)
@@ -1466,7 +1472,7 @@ local function CreatePanel()
 
     local minBtn = create("TextButton", {
         Size = UDim2.fromOffset(28, 28),
-        Position = UDim2.new(1, -68, 0.5, -14),
+        Position = UDim2.new(1, -100, 0.5, -14),
         BackgroundColor3 = Theme.BgCardHead,
         Text = State.Minimized and "+" or "−",
         TextColor3 = Theme.White,
@@ -1490,6 +1496,46 @@ local function CreatePanel()
     }, topbar)
     corner(closeBtn, 6)
 
+    local sizeBtn = create("TextButton", {
+        Size = UDim2.fromOffset(28, 28),
+        Position = UDim2.new(1, -68, 0.5, -14),
+        BackgroundColor3 = Theme.BgCardHead,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 15,
+    }, topbar)
+    corner(sizeBtn, 6)
+    local icon = create("Frame", {
+        Size = UDim2.fromOffset(12, 12),
+        Position = UDim2.new(0.5, -6, 0.5, -6),
+        BackgroundTransparency = 1,
+        ZIndex = 16,
+    }, sizeBtn)
+    stroke(icon, Theme.White, 1.5)
+
+    local scaler = create("UIScale", { Scale = cfg.panelScale }, panel)
+    if cfg.panelPX >= 0 and cfg.panelPY >= 0 then
+        local x, y = clampOffset(cfg.panelPX, cfg.panelPY,
+            panelWidth * scaler.Scale, panelHeight * scaler.Scale)
+        panel.Position = UDim2.fromOffset(x, y)
+    end
+    State.UICallbacks.panelScale = function()
+        scaler.Scale = cfg.panelScale
+    end
+
+    local lastTap = 0
+    sizeBtn.Activated:Connect(function()
+        local now = os.clock()
+        if now - lastTap > 0.4 then lastTap = now return end
+        lastTap = 0
+        local nextScale = 1
+        if cfg.panelScale > 0.85 then nextScale = 0.7
+        elseif cfg.panelScale > 0.6 then nextScale = 0.5 end
+        save("panelScale", nextScale)
+        PlaySound(Sounds.Click)
+        tween(scaler, { Scale = nextScale })
+    end)
+
     local dragInput = nil
     local dragOffset = Vector2.zero
     addList(State.PanelConns, topbar.InputBegan:Connect(function(inp)
@@ -1503,7 +1549,8 @@ local function CreatePanel()
     addList(State.PanelConns, UIS.InputChanged:Connect(function(inp)
         if inp ~= dragInput then return end
         local curH = State.Minimized and 44 or panelHeight
-        local nx, ny = clampOffset(inp.Position.X - dragOffset.X, inp.Position.Y - dragOffset.Y, panelWidth, curH)
+        local s = scaler.Scale
+        local nx, ny = clampOffset(inp.Position.X - dragOffset.X, inp.Position.Y - dragOffset.Y, panelWidth * s, curH * s)
         panel.Position = UDim2.fromOffset(nx, ny)
     end))
     addList(State.PanelConns, UIS.InputEnded:Connect(function(inp)
@@ -1621,9 +1668,45 @@ local function CreatePanel()
     local bombPage = makePage("Bomb Jump")
     local bombCard = createCollapsibleCard(bombPage, "Bomb Jump", 1)
     createSwitchRow(bombCard, "Botão BJ", "enabled", setFakeEnabled, 1)
-    createSwitchRow(bombCard, "Botão GJ", "goldEnabled", setGoldEnabled, 2)
-    createSwitchRow(bombCard, "Desequipar FakeBomb", "autoUnequip", function(v) save("autoUnequip", v) end, 3)
-    createSwitchRow(bombCard, "Desequipar GoldBomb", "autoUnequipGold", function(v) save("autoUnequipGold", v) end, 4)
+    createSwitchRow(bombCard, "Botão GJ", "goldEnabled", setGoldEnabled, 3)
+    createSwitchRow(bombCard, "Desequipar FakeBomb", "autoUnequip", function(v) save("autoUnequip", v) end, 5)
+    createSwitchRow(bombCard, "Desequipar GoldBomb", "autoUnequipGold", function(v) save("autoUnequipGold", v) end, 6)
+
+    local function keyName(value)
+        for _, k in ipairs(Enum.KeyCode:GetEnumItems()) do
+            if k.Value == value then return k.Name end
+        end
+        return "?"
+    end
+    local function keyRow(label, key, onKey, order)
+        local row = createSwitchRow(bombCard, label, onKey, function(v) save(onKey, v) end, order)
+        local b = create("TextButton", {
+            Size = UDim2.fromOffset(62, 24),
+            Position = UDim2.new(1, -130, 0.5, -12),
+            BackgroundColor3 = Theme.BadgeBg,
+            Text = keyName(cfg[key]),
+            TextColor3 = Theme.White,
+            Font = Enum.Font.GothamBold,
+            TextSize = 10,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            ZIndex = 8,
+        }, row)
+        corner(b, 6)
+        State.UICallbacks[key] = function() b.Text = keyName(cfg[key]) end
+        b.Activated:Connect(function()
+            if State.Listening == key then
+                State.Listening = nil
+                b.Text = keyName(cfg[key])
+                return
+            end
+            local old = State.Listening
+            State.Listening = key
+            if old and State.UICallbacks[old] then State.UICallbacks[old]() end
+            b.Text = "..."
+        end)
+    end
+    keyRow("Keybind BJ", "keyBJ", "keyBJOn", 2)
+    keyRow("Keybind GJ", "keyGJ", "keyGJOn", 4)
 
     local sizeCard = createCollapsibleCard(bombPage, "Tamanhos & Força", 2)
     createEditableSliderRow(sizeCard, "Tam. BJ", CONFIG.MinSize, CONFIG.MaxSize, cfg.buttonSize, "buttonSize", "px", function(v)
@@ -1923,5 +2006,23 @@ task.spawn(function()
         end)
     end
 end)
+
+addList(State.RespawnConns, UIS.InputBegan:Connect(function(input, processed)
+    if input.UserInputType ~= Enum.UserInputType.Keyboard or UIS:GetFocusedTextBox() then return end
+    if State.Listening then
+        local name = State.Listening
+        State.Listening = nil
+        save(name, input.KeyCode.Value)
+        if State.UICallbacks[name] then State.UICallbacks[name]() end
+        return
+    end
+    if processed then return end
+    if cfg.keyBJOn and input.KeyCode.Value == cfg.keyBJ and cfg.enabled and State.MainBtn then
+        ExecuteBombJump(State.MainBtn, FetchFakeBomb, false)
+    end
+    if cfg.keyGJOn and input.KeyCode.Value == cfg.keyGJ and cfg.goldEnabled and State.GoldBtn then
+        ExecuteBombJump(State.GoldBtn, FindGoldBomb, true)
+    end
+end))
 
 print("[BOMB JUMP v10.8.3] Carregado com sucesso!")
