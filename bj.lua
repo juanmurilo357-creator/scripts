@@ -1465,7 +1465,7 @@ local function buildConfigPage(page, reload)
             TextSize = 12, AutoButtonColor = false, LayoutOrder = order, ZIndex = 13,
         }, card)
         corner(b, 8)
-        stroke(b, Theme.BorderSoft, 1)
+        if order < 10 then stroke(b, Theme.BorderSoft, 1) end
         b.Activated:Connect(function()
             PlaySound(Sounds.Click)
             onClick()
@@ -1484,6 +1484,19 @@ local function buildConfigPage(page, reload)
 
     local items = {}
     local listBtn
+
+    local function loadProfile(name)
+        local data = Profiles.read().list[name]
+        if not data then return end
+        Profiles.apply(data)
+        DestroyMainButton()
+        DestroyGoldButton()
+        CreateMainButton()
+        CreateGoldButton()
+        applySavedButtonPositions()
+        showToast("Config carregada: " .. name, Theme.Green)
+        reload()
+    end
 
     local function refresh()
         for _, item in ipairs(items) do item:Destroy() end
@@ -1511,18 +1524,7 @@ local function buildConfigPage(page, reload)
                 refresh()
             end)
             if Profiles.selected == name then
-                add("Load", function()
-                    local data = Profiles.read().list[name]
-                    if not data then return end
-                    Profiles.apply(data)
-                    DestroyMainButton()
-                    DestroyGoldButton()
-                    CreateMainButton()
-                    CreateGoldButton()
-                    applySavedButtonPositions()
-                    showToast("Config carregada: " .. name, Theme.Green)
-                    reload()
-                end, Theme.Green)
+                add("Load", function() loadProfile(name) end, Theme.Green)
                 add("Delete Config", function()
                     local d = Profiles.read()
                     d.list[name] = nil
@@ -1535,7 +1537,11 @@ local function buildConfigPage(page, reload)
                     local d = Profiles.read()
                     d.autoLoad = (d.autoLoad ~= name) and name or nil
                     Profiles.write(d)
-                    refresh()
+                    if d.autoLoad == name then
+                        loadProfile(name)
+                    else
+                        refresh()
+                    end
                 end, auto and Theme.Green or Theme.Dim)
             end
         end
