@@ -80,6 +80,11 @@ local LIMITS = {
 local EDGE_MARGIN = 6
 local TOP_SAFE_MARGIN = EDGE_MARGIN
 
+local VALID_TABS = {
+    ["Bomb Jump"] = true, ["Extras"] = true,
+    ["Supported Games"] = true, ["Config"] = true,
+}
+
 local cfg = {}
 for k, v in pairs(defaultCfg) do cfg[k] = v end
 
@@ -95,7 +100,7 @@ local function applyKV(key, raw)
     if raw == "true" then cfg[key] = true
     elseif raw == "false" then cfg[key] = false
     elseif key == "activeTab" then
-        if raw == "Bomb Jump" or raw == "Extras" then cfg[key] = raw end
+        if VALID_TABS[raw] then cfg[key] = raw end
     else
         local num = tonumber(raw)
         if num then
@@ -132,7 +137,7 @@ local function loadCfg()
     end
     cfg.unequipDelay = clampVal("unequipDelay", cfg.unequipDelay)
     cfg.openBtnSize = clampVal("openBtnSize", cfg.openBtnSize)
-    if cfg.activeTab ~= "Bomb Jump" and cfg.activeTab ~= "Extras" then
+    if not VALID_TABS[cfg.activeTab] then
         cfg.activeTab = "Bomb Jump"
     end
     if cfg.btnPX == nil then cfg.btnPX = -1 end
@@ -1398,6 +1403,180 @@ local function selectTab(tabName)
     end
 end
 
+-- ===== ABAS: SUPPORTED GAMES + CONFIG =====
+local Profiles = { file = "bombjump_v10_profiles.json", open = false, selected = nil }
+local Http = game:GetService("HttpService")
+local SKIP = { activeTab = true, panelOpen = true, panelMin = true }
+
+function Profiles.read()
+    local raw = rawget(_G, "__BOMBJUMP_PROFILES")
+    if HAS_FS then
+        pcall(function()
+            if isfile(Profiles.file) then raw = readfile(Profiles.file) end
+        end)
+    end
+    local ok, db = pcall(function() return Http:JSONDecode(raw) end)
+    if not ok or type(db) ~= "table" then db = {} end
+    if type(db.list) ~= "table" then db.list = {} end
+    return db
+end
+
+function Profiles.write(db)
+    local ok, raw = pcall(function() return Http:JSONEncode(db) end)
+    if not ok then return false end
+    rawset(_G, "__BOMBJUMP_PROFILES", raw)
+    return HAS_FS and (pcall(writefile, Profiles.file, raw))
+end
+
+function Profiles.apply(data)
+    for k, v in pairs(data) do
+        if not SKIP[k] and defaultCfg[k] ~= nil and type(v) == type(defaultCfg[k]) then
+            cfg[k] = LIMITS[k] and clampVal(k, v) or v
+        end
+    end
+    saveCfg()
+end
+
+local function buildSupportedPage(page)
+    local card = createCollapsibleCard(page, "Supported Games", 1)
+    for i, name in ipairs({ "MM2", "MMV", "MMS" }) do
+        local row = create("TextLabel", {
+            Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = Theme.BgRow,
+            Text = "   " .. name, TextColor3 = Theme.White, Font = Enum.Font.GothamBold,
+            TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = i,
+        }, card)
+        corner(row, 8)
+    end
+    create("TextLabel", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, TextWrapped = true, LayoutOrder = 10,
+        Text = "Nota: se você executar fora desses jogos, o script não vai funcionar corretamente.",
+        TextColor3 = Theme.Gold, Font = Enum.Font.Gotham, TextSize = 11,
+    }, card)
+end
+
+local function buildConfigPage(page, reload)
+    local card = createCollapsibleCard(page, "Config", 1)
+
+    local function button(text, order, onClick, color)
+        local b = create("TextButton", {
+            Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = Theme.BgCardHead,
+            Text = text, TextColor3 = color or Theme.White, Font = Enum.Font.GothamBold,
+            TextSize = 12, AutoButtonColor = false, LayoutOrder = order, ZIndex = 13,
+        }, card)
+        corner(b, 8)
+        stroke(b, Theme.BorderSoft, 1)
+        b.Activated:Connect(function()
+            PlaySound(Sounds.Click)
+            onClick()
+        end)
+        return b
+    end
+
+    local nameBox = create("TextBox", {
+        Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = Theme.BgRow,
+        Text = "", PlaceholderText = "Create Name", ClearTextOnFocus = false,
+        TextColor3 = Theme.White, Font = Enum.Font.GothamBold, TextSize = 12,
+        LayoutOrder = 1, ZIndex = 13,
+    }, card)
+    corner(nameBox, 8)
+    stroke(nameBox, Theme.BorderSoft, 1)
+
+    local items = {}
+    local listBtn
+
+    local function refresh()
+        for _, item in ipairs(items) do item:Destroy() end
+        items = {}
+        listBtn.Text = Profiles.open and "Configs salvas  v" or "Configs salvas  >"
+        if not Profiles.open then return end
+
+        local db = Profiles.read()
+        local names = {}
+        for name in pairs(db.list) do names[#names + 1] = name end
+        table.sort(names)
+
+        local order = 10
+        local function add(text, onClick, color)
+            order = order + 1
+            items[#items + 1] = button(text, order, onClick, color)
+        end
+
+        if #names == 0 then add("Nenhuma config salva", function() end, Theme.Dim) end
+
+        for _, name in ipairs(names) do
+            local auto = (db.autoLoad == name)
+            add(name .. (auto and "  (auto)" or ""), function()
+                Profiles.selected = (Profiles.selected ~= name) and name or nil
+                refresh()
+            end)
+            if Profiles.selected == name then
+                add("Load", function()
+                    local data = Profiles.read().list[name]
+                    if not data then return end
+                    Profiles.apply(data)
+                    DestroyMainButton()
+                    DestroyGoldButton()
+                    CreateMainButton()
+                    CreateGoldButton()
+                    applySavedButtonPositions()
+                    showToast("Config carregada: " .. name, Theme.Green)
+                    reload()
+                end, Theme.Green)
+                add("Delete Config", function()
+                    local d = Profiles.read()
+                    d.list[name] = nil
+                    if d.autoLoad == name then d.autoLoad = nil end
+                    Profiles.write(d)
+                    Profiles.selected = nil
+                    refresh()
+                end, Theme.Red)
+                add("Auto Load: " .. (auto and "LIGADO" or "DESLIGADO"), function()
+                    local d = Profiles.read()
+                    d.autoLoad = (d.autoLoad ~= name) and name or nil
+                    Profiles.write(d)
+                    refresh()
+                end, auto and Theme.Green or Theme.Dim)
+            end
+        end
+    end
+
+    button("Save", 2, function()
+        local name = nameBox.Text:match("^%s*(.-)%s*$"):sub(1, 24)
+        if name == "" then
+            showToast("Escreva um nome em Create Name!", Theme.Red)
+            return
+        end
+        local data = {}
+        for k, v in pairs(cfg) do
+            if not SKIP[k] then data[k] = v end
+        end
+        local db = Profiles.read()
+        db.list[name] = data
+        if Profiles.write(db) then
+            showToast("Config salva: " .. name, Theme.Green)
+        else
+            showToast("Salva só nesta sessão (sem writefile)", Theme.Gold)
+        end
+        Profiles.open = true
+        refresh()
+    end)
+
+    listBtn = button("", 3, function()
+        Profiles.open = not Profiles.open
+        refresh()
+    end)
+    refresh()
+end
+
+-- Auto Load: aplica a config marcada antes de criar a interface
+do
+    local db = Profiles.read()
+    local data = db.autoLoad and db.list[db.autoLoad]
+    if data then Profiles.apply(data) end
+end
+-- ===== FIM DAS ABAS NOVAS =====
+
 local function CreatePanel()
     DestroyPanel()
     if not State.ScreenGui then return end
@@ -1427,6 +1606,7 @@ local function CreatePanel()
     corner(panel, 12)
     stroke(panel, Theme.BorderSoft, 1.4)
     State.Panel = panel
+    if State.Minimized then panel.Size = UDim2.fromOffset(panelWidth, 44) end
 
     local topbar = create("Frame", {
         Size = UDim2.new(1, 0, 0, 44),
@@ -1570,7 +1750,7 @@ local function CreatePanel()
     }, panel)
     stroke(sidebar, Theme.BorderSoft, 1)
 
-    local tabNames = { "Bomb Jump", "Extras" }
+    local tabNames = { "Bomb Jump", "Extras", "Supported Games", "Config" }
     for idx, tabName in ipairs(tabNames) do
         local tb = create("TextButton", {
             Size = UDim2.new(1, -16, 0, 36),
@@ -1787,6 +1967,11 @@ local function CreatePanel()
     resetBtn.MouseButton1Click:Connect(function()
         PlaySound(Sounds.Click)
         ResetAll()
+    end)
+
+    buildSupportedPage(makePage("Supported Games"))
+    buildConfigPage(makePage("Config"), function()
+        task.defer(CreatePanel)
     end)
 
     selectTab(State.ActiveTab or "Bomb Jump")
