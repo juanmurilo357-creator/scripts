@@ -1,3 +1,4 @@
+
 local HAS_FS = (type(writefile) == "function" and type(readfile) == "function"
                 and type(isfile) == "function")
 local HAS_CUSTOM_ASSET = (type(getcustomasset) == "function")
@@ -48,8 +49,6 @@ local defaultCfg = {
     autoUnequip     = true,
     autoUnequipGold = true,
     soundOn         = true,
-    hideBall        = false,
-    hideButtons     = false,
 }
 
 local LIMITS = {
@@ -524,14 +523,7 @@ local function clearCooldowns(showMsg)
     end
 end
 
-local function applyVisibility()
-    if State.MainBtn then State.MainBtn.Visible = not cfg.hideButtons end
-    if State.GoldBtn then State.GoldBtn.Visible = not cfg.hideButtons end
-    if State.OpenBtn then State.OpenBtn.Visible = not cfg.hideBall end
-end
-
 local function applySavedButtonPositions()
-    applyVisibility()
     local vp = getViewport()
     if vp.X <= 0 or vp.Y <= 0 then return end
 
@@ -1036,7 +1028,6 @@ local function CreateNeonJumpButton(name, text, glowColor, posX, posY, fetcher, 
         AutoButtonColor = false,
         Active = true,
         ClipsDescendants = true,
-        Visible = not cfg.hideButtons,
         ZIndex = 20,
     }, State.ScreenGui)
 
@@ -1897,10 +1888,6 @@ local function CreatePanel()
     end
     keyRow("Keybind BJ", "keyBJ", "keyBJOn", 2)
     keyRow("Keybind GJ", "keyGJ", "keyGJOn", 4)
-    createSwitchRow(bombCard, "Esconder BJ e GJ", "hideButtons", function(v)
-        save("hideButtons", v)
-        applyVisibility()
-    end, 7)
 
     local sizeCard = createCollapsibleCard(bombPage, "Tamanhos & Força", 2)
     createEditableSliderRow(sizeCard, "Tam. BJ", CONFIG.MinSize, CONFIG.MaxSize, cfg.buttonSize, "buttonSize", "px", function(v)
@@ -1925,10 +1912,6 @@ local function CreatePanel()
     createSwitchRow(extrasCard, "Travar Bolinha", "openBtnLocked", function(v) save("openBtnLocked", v) end, 2)
     createSwitchRow(extrasCard, "Auto-Equipar", "autoEquip", function(v) save("autoEquip", v) end, 3)
     createSwitchRow(extrasCard, "Sons", "soundOn", function(v) save("soundOn", v) end, 4)
-    createSwitchRow(extrasCard, "Esconder Bolinha", "hideBall", function(v)
-        save("hideBall", v)
-        applyVisibility()
-    end, 5)
 
     local delayCard = createCollapsibleCard(extrasPage, "Cooldowns & Delay", 2)
     createEditableSliderRow(delayCard, "Cd Fake", CONFIG.MinCooldown, CONFIG.MaxCooldown, cfg.cooldown, "cooldown", "s", function(v)
@@ -2037,7 +2020,6 @@ function EnsureOpenButton()
         Text = "",
         AutoButtonColor = false,
         Active = true,
-        Visible = not cfg.hideBall,
         ZIndex = 35,
     }, State.ScreenGui)
     corner(b, 999)
@@ -2228,46 +2210,5 @@ addList(State.RespawnConns, UIS.InputBegan:Connect(function(input, processed)
         ExecuteBombJump(State.GoldBtn, FindGoldBomb, true)
     end
 end))
-
--- 3 toques rápidos numa área livre da tela mostram de novo o que foi escondido
-do
-    local taps, lastTime, lastPos = 0, 0, Vector2.zero
-    local pending = {}
-
-    addList(State.RespawnConns, UIS.InputBegan:Connect(function(input, processed)
-        if processed then return end
-        if input.UserInputType ~= Enum.UserInputType.MouseButton1
-        and input.UserInputType ~= Enum.UserInputType.Touch then return end
-        pending[input] = { time = os.clock(), pos = Vector2.new(input.Position.X, input.Position.Y) }
-    end))
-
-    addList(State.RespawnConns, UIS.InputEnded:Connect(function(input)
-        local start = pending[input]
-        if not start then return end
-        pending[input] = nil
-        if not (cfg.hideBall or cfg.hideButtons) then taps = 0 return end
-
-        local now = os.clock()
-        local pos = Vector2.new(input.Position.X, input.Position.Y)
-        -- ignora arrastos (câmera) e toques segurados
-        if now - start.time > 0.3 or (pos - start.pos).Magnitude > 25 then taps = 0 return end
-
-        if now - lastTime <= 0.45 and (pos - lastPos).Magnitude <= 100 then
-            taps = taps + 1
-        else
-            taps = 1
-        end
-        lastTime, lastPos = now, pos
-
-        if taps >= 3 then
-            taps = 0
-            save("hideBall", false)
-            save("hideButtons", false)
-            applyVisibility()
-            if State.UICallbacks.hideBall then State.UICallbacks.hideBall() end
-            if State.UICallbacks.hideButtons then State.UICallbacks.hideButtons() end
-        end
-    end))
-end
 
 print("[BOMB JUMP v10.8.3] Carregado com sucesso!")
